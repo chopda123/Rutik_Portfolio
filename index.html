@@ -863,20 +863,27 @@
   /* CUSTOM MINIMAL VIDEO PLAYER */
   .cplayer { position: absolute; inset: 0; background: #000; }
   .cplayer-video { width: 100%; height: 100%; object-fit: contain; display: block; cursor: pointer; }
+  .cplayer-video::-webkit-media-controls { display: none !important; }
+  .cplayer-video::-moz-media-controls { display: none !important; }
   .cplayer-ui {
     position: absolute; bottom: 0; left: 0; right: 0;
-    display: flex; align-items: center; gap: 6px;
-    padding: 8px 8px 6px;
-    background: linear-gradient(transparent, rgba(0,0,0,0.65));
-    opacity: 0; transition: opacity 0.25s;
-    font-size: 0.75rem;
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 14px;
+    background: linear-gradient(to top, rgba(0,0,0,0.85) 0%, transparent 100%);
+    opacity: 0; transition: opacity 0.3s;
+    font-size: 0.7rem;
+    color: rgba(255,255,255,0.8);
+    font-family: var(--font-body);
   }
   .cplayer:hover .cplayer-ui, .cplayer-ui.show { opacity: 1; }
+  .cplayer-play { background: none; border: none; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex-shrink: 0; }
+  .cplayer-play svg { width: 16px; height: 16px; fill: var(--gold); transition: transform 0.2s; }
+  .cplayer-play:hover svg { transform: scale(1.1); }
   .cplayer-seek {
     flex: 1; height: 3px; cursor: pointer; outline: none;
     -webkit-appearance: none; appearance: none;
     background: rgba(255,255,255,0.28); border-radius: 2px;
-    transition: height 0.15s;
+    transition: height 0.15s; margin: 0 4px;
   }
   .cplayer-seek:hover { height: 4px; }
   .cplayer-seek::-webkit-slider-thumb {
@@ -887,6 +894,7 @@
     width: 10px; height: 10px; background: var(--gold);
     border-radius: 50%; border: none; cursor: pointer;
   }
+  .cplayer-time { font-variant-numeric: tabular-nums; letter-spacing: 0.5px; opacity: 0.8; white-space: nowrap; flex-shrink: 0; }
   .cplayer-fs {
     display: none;
   }
@@ -1409,7 +1417,7 @@
 
   function launchPlayer(src, wrap) {
     const id = src.match(/\/d\/([\w-]+)\//)?.[1];
-    const videoUrl = id ? `https://drive.google.com/uc?export=download&id=${id}` : '';
+    const videoUrl = id ? `https://lh3.googleusercontent.com/d/${id}` : '';
 
     wrap.innerHTML = '';
     wrap.style.position = 'relative';
@@ -1417,12 +1425,30 @@
     const pl  = document.createElement('div');  pl.className = 'cplayer';
     const vid = document.createElement('video'); vid.className = 'cplayer-video';
     vid.preload = 'metadata'; vid.setAttribute('playsinline', '');
-    if (videoUrl) vid.src = videoUrl;
+    
+    if (videoUrl) {
+      vid.src = videoUrl;
+      const fallbackSrc = document.createElement('source');
+      fallbackSrc.src = `https://drive.google.com/uc?export=download&id=${id}`;
+      vid.appendChild(fallbackSrc);
+    }
 
     const ui  = document.createElement('div');  ui.className = 'cplayer-ui';
+    
+    const playBtn = document.createElement('button');
+    playBtn.className = 'cplayer-play';
+    playBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+
     const sk  = document.createElement('input'); sk.type = 'range';
     sk.className = 'cplayer-seek'; sk.min='0'; sk.max='100'; sk.step='0.01'; sk.value='0';
-    ui.append(sk); pl.append(vid, ui); wrap.appendChild(pl);
+    
+    const timeDisp = document.createElement('div');
+    timeDisp.className = 'cplayer-time';
+    timeDisp.innerText = '0:00 / 0:00';
+
+    ui.append(playBtn, sk, timeDisp); 
+    pl.append(vid, ui); 
+    wrap.appendChild(pl);
 
     // Controls auto-show/hide
     let t;
@@ -1430,8 +1456,24 @@
     pl.addEventListener('mousemove', showUI);
     pl.addEventListener('touchstart', () => ui.classList.toggle('show'), { passive: true });
 
+    function formatTime(sec) {
+      if (isNaN(sec)) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60).toString().padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function updatePlayIcon() {
+      playBtn.innerHTML = vid.paused
+        ? '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'
+        : '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>';
+    }
+
     // Play / pause on click
     vid.addEventListener('click', () => vid.paused ? vid.play() : vid.pause());
+    playBtn.addEventListener('click', (e) => { e.stopPropagation(); vid.paused ? vid.play() : vid.pause(); });
+    vid.addEventListener('play', updatePlayIcon);
+    vid.addEventListener('pause', updatePlayIcon);
 
     // Seek bar update
     vid.addEventListener('timeupdate', () => {
@@ -1439,12 +1481,14 @@
       const p = (vid.currentTime / vid.duration) * 100;
       sk.value = p;
       sk.style.background = `linear-gradient(to right,var(--gold) ${p}%,rgba(255,255,255,.28) ${p}%)`;
+      timeDisp.innerText = `${formatTime(vid.currentTime)} / ${formatTime(vid.duration)}`;
     });
     sk.addEventListener('input', () => { if (vid.duration) vid.currentTime = (sk.value / 100) * vid.duration; });
     sk.addEventListener('click', e => e.stopPropagation());
 
     // Start playing
     vid.play().catch(() => {});
+    updatePlayIcon();
 
     // Fallback to iframe if direct URL fails (large file / auth)
     vid.addEventListener('error', () => {
@@ -1453,7 +1497,8 @@
       ifr.src = src + '?autoplay=1';
       ifr.allow = 'autoplay; fullscreen; picture-in-picture';
       ifr.allowFullscreen = true;
-      ifr.style.cssText = 'position:absolute;top:-36px;left:0;width:100%;height:calc(100% + 36px);border:none;display:block;';
+      // We scale the iframe 200% and transform: scale(0.5) to make the Google Drive controls half the size
+      ifr.style.cssText = 'position:absolute;top:-25px;left:0;width:200%;height:calc(200% + 50px);border:none;display:block;transform:scale(0.5);transform-origin:top left;';
       wrap.appendChild(ifr);
     });
   }
